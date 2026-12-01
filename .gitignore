@@ -1,0 +1,9 @@
+# Runtime files
+*.log
+restore-topology.bin*
+
+# Build and editor output
+bin/
+obj/
+.vs/
+.vscode/
