@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
 
 public static class DisplayTopology
 {
@@ -16,6 +17,8 @@ public static class DisplayTopology
     private const uint AllowChanges = 0x400;
     private const uint NoMode = uint.MaxValue;
     private const int InsufficientBuffer = 122;
+    private const uint DesktopReadObjects = 0x0001;
+    private const int UserObjectName = 2;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct AdapterId { public uint Low; public int High; }
@@ -87,10 +90,39 @@ public static class DisplayTopology
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool LockWorkStation();
 
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    private static extern IntPtr OpenInputDesktop(uint flags, [MarshalAs(UnmanagedType.Bool)] bool inherit, uint desiredAccess);
+
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseDesktop(IntPtr desktop);
+
+    [DllImport("user32.dll", ExactSpelling = true, CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetUserObjectInformationW(IntPtr obj, int index, StringBuilder info, int length, out int needed);
+
     public static void LockScreen()
     {
         if (!LockWorkStation())
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Lock workstation");
+    }
+
+    public static bool IsSessionLocked()
+    {
+        IntPtr desktop = OpenInputDesktop(0, false, DesktopReadObjects);
+        if (desktop == IntPtr.Zero)
+            return true;
+        try
+        {
+            var name = new StringBuilder(64);
+            if (!GetUserObjectInformationW(desktop, UserObjectName, name, name.Capacity * sizeof(char), out _))
+                return false;
+            return !string.Equals(name.ToString(), "Default", StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            CloseDesktop(desktop);
+        }
     }
 
     private static void Check(int status, string operation)

@@ -8,15 +8,15 @@ When you connect to your Windows PC via Parsec, the host screen stays visible to
 
 ## Key Features & Workflow
 
-- **Blackout Privacy Mode (Free)**: Automatically disables physical display outputs on connect—no Parsec Warp subscription or HDMI dummy plug required.
-- **Auto-Lock on Disconnect (`-LockOnDisconnect`)**: Optionally locks Windows (`LockWorkStation`) right after restoring your physical monitors when the last Parsec client disconnects, preventing anyone near the host from accessing an unlocked session.
+- **Blackout Privacy Mode (Free)**: Automatically disables physical display outputs on connect—no Parsec Warp subscription or HDMI dummy plug required. If a physical monitor is re-enabled mid-session, the watcher re-applies virtual-display-only without overwriting the saved pre-connection snapshot.
+- **Auto-Lock on Disconnect (`-LockOnDisconnect`)**: Optionally locks Windows (`LockWorkStation`) *before* restoring your physical monitors when the last Parsec client disconnects or the Parsec host restarts during a session, so physical screens never briefly flash an unlocked desktop—even if display restoration fails.
 - **Zero-Config Multi-Monitor Restore**: Automatically snapshots and restores single-monitor, dual-monitor, and multi-monitor layouts via native Windows DisplayConfig APIs.
 
 ### How It Works
 
-1. **On connect**: Saves your active Windows display topology, creates a temporary Parsec Virtual Display (`PSCCDD0`), and switches Windows to **Virtual Display Only**—turning off physical monitors.
-2. **During session**: Keeps the virtual display alive cleanly in the background while you stream normally from your phone, tablet, or laptop.
-3. **On disconnect**: Restores your saved single-monitor or multi-monitor layout, removes the virtual display, and **automatically locks Windows** (when installed with `-LockOnDisconnect`).
+1. **On connect**: Saves your active Windows display topology, creates a temporary Parsec Virtual Display (`PSCCDD0`), and switches Windows to **Virtual Display Only**—turning off physical monitors. If the initial switch hits a transient failure, the watcher retries with bounded backoff and stops immediately if all clients disconnect.
+2. **During session**: Keeps the virtual display alive cleanly in the background and monitors active outputs so any re-enabled physical display is immediately turned off again without losing the original layout snapshot. If the watcher itself restarts mid-session, it recovers connected clients from the host log instead of turning physical screens back on, while still restoring pending layouts when Parsec is offline.
+3. **On disconnect**: When `-LockOnDisconnect` is enabled, locks Windows first and waits briefly for the lock transition; because Windows blocks display topology changes while locked, it immediately removes the virtual display so physical screens show the lock screen, then finishes restoring the exact saved multi-monitor layout as soon as Windows is unlocked. Otherwise, it restores the saved layout and removes the virtual display right away.
 
 ## Requirements
 
@@ -45,9 +45,9 @@ By default, the watcher picks the most recently modified host log between `%APPD
 .\Manage-ParsecDisplay.ps1 -Action Status
 ```
 
-Pass `-LockOnDisconnect` during installation if you want Windows to automatically lock the workstation after the last Parsec client disconnects (right after restoring your local monitors). To change installation options later, uninstall first and reinstall.
+Pass `-LockOnDisconnect` during installation if you want Windows to automatically lock the workstation when the last Parsec client disconnects or the Parsec host restarts mid-session (before restoring your local monitors). To change installation options later, uninstall first and reinstall.
 
-After installation, connect and disconnect once from another device to verify that the remote client gets video while your physical monitors turn off and restore afterward. The watcher only processes new log entries written after startup. Switching occurs right after Parsec completes the connection, so physical screens may briefly show the desktop before turning off; standby timing depends on the monitor itself.
+After installation, connect and disconnect once from another device to verify that the remote client gets video while your physical monitors turn off and restore afterward. When the watcher starts, it checks the Parsec host log (and whether the host is running in the current boot) to recover any active session without blindly lighting up physical screens, or to restore a pending layout if offline. Switching occurs right after Parsec completes the connection, so physical screens may briefly show the desktop before turning off; standby timing depends on the monitor itself.
 
 ## Testing, Recovery & Uninstall
 
