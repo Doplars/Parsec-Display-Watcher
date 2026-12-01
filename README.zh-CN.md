@@ -29,8 +29,11 @@ Windows background task that switches a Parsec host to a temporary software disp
 
 ```powershell
 .\Manage-ParsecDisplay.ps1 -LogPath 'C:\Path\To\Parsec\log.txt'
+.\Manage-ParsecDisplay.ps1 -LockOnDisconnect
 .\Manage-ParsecDisplay.ps1 -Action Status
 ```
+
+如果希望在最后一个 Parsec 客户端断开并恢复实体显示器后自动锁定 Windows，可在安装时加上 `-LockOnDisconnect`。后续如需切换该选项，请先卸载再重新安装。
 
 安装后，从另一台设备连接并断开一次，确认远程端有画面、实体屏熄灭并恢复。任务从启动后的新日志开始监听。切屏发生在 Parsec 完成连接之后，实体屏可能在切换前短暂显示原桌面。实体屏停止接收 Windows 的画面信号后，何时进入待机取决于显示器自身。
 

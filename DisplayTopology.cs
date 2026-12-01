@@ -83,6 +83,16 @@ public static class DisplayTopology
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern int DisplayConfigGetDeviceInfo(ref TargetName packet);
 
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool LockWorkStation();
+
+    public static void LockScreen()
+    {
+        if (!LockWorkStation())
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Lock workstation");
+    }
+
     private static void Check(int status, string operation)
     {
         if (status != 0)

@@ -2,12 +2,15 @@
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [ValidateSet('Install', 'Status', 'Uninstall')][string]$Action = 'Install',
-    [string]$LogPath
+    [string]$LogPath,
+    [switch]$LockOnDisconnect
 )
 
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'Parsec Display Watcher requires Windows.' }
-if ($LogPath -and $Action -ne 'Install') { throw '-LogPath applies to installation only.' }
+if (($LogPath -or $LockOnDisconnect) -and $Action -ne 'Install') {
+    throw '-LogPath and -LockOnDisconnect apply to installation only.'
+}
 
 $name = 'Parsec Display Watcher'
 $watcher = Join-Path $PSScriptRoot 'Watch-ParsecDisplay.ps1'
@@ -23,7 +26,10 @@ if ($task -and -not ($task.Actions | Where-Object {
 
 if ($Action -eq 'Status') {
     if ($task) {
-        $task | Select-Object TaskName, State
+        $lockEnabled = [bool]($task.Actions | Where-Object {
+                $_.Arguments -and $_.Arguments.Contains('-LockOnDisconnect', [StringComparison]::OrdinalIgnoreCase)
+            })
+        $task | Select-Object TaskName, State, @{ Name = 'LockOnDisconnect'; Expression = { $lockEnabled } }
         Get-ScheduledTaskInfo -TaskName $name -TaskPath '\' | Select-Object LastRunTime, LastTaskResult
     } else {
         Write-Output 'This copy is not installed.'
@@ -45,7 +51,9 @@ if ($Action -eq 'Uninstall') {
 }
 
 if ($task) {
-    if ($LogPath) { throw 'Uninstall this task before installing with a different host log path.' }
+    if ($LogPath -or $LockOnDisconnect) {
+        throw 'Uninstall this task before reinstalling with different options.'
+    }
     if ($task.State -eq 'Disabled') { throw 'The task exists but is disabled. Uninstall it before reinstalling.' }
     if ($task.State -ne 'Running' -and $PSCmdlet.ShouldProcess($name, 'Start the existing task')) {
         Start-ScheduledTask -TaskName $name -TaskPath '\'
@@ -67,7 +75,8 @@ if ($engine -like '*\WindowsApps\*' -and (Test-Path -LiteralPath $storeAlias -Pa
 }
 $wscript = Join-Path $env:SystemRoot 'System32\wscript.exe'
 $arguments = '//B //Nologo //E:JScript "{0}" "{1}" {2}' -f $launcher, $engine, $quotedWatcher
-if ($LogPath) { $arguments += ' "' + $LogPath + '"' }
+if ($LogPath) { $arguments += ' -LogPath "' + $LogPath + '"' }
+if ($LockOnDisconnect) { $arguments += ' -LockOnDisconnect' }
 
 $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 $taskAction = New-ScheduledTaskAction -Execute $wscript -Argument $arguments -WorkingDirectory $PSScriptRoot

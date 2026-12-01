@@ -2,6 +2,7 @@
 [CmdletBinding(DefaultParameterSetName = 'Watch')]
 param(
     [string]$LogPath,
+    [Parameter(ParameterSetName = 'Watch')][switch]$LockOnDisconnect,
     [Parameter(Mandatory, ParameterSetName = 'Check')][switch]$Check,
     [Parameter(Mandatory, ParameterSetName = 'Test')][switch]$TestSwitch,
     [Parameter(Mandatory, ParameterSetName = 'Restore')][switch]$Restore
@@ -33,6 +34,15 @@ function Write-Status([string]$message) {
     $info = Get-Item -LiteralPath $status -ErrorAction SilentlyContinue
     if ($info -and $info.Length -gt 131072) {
         Set-Content -LiteralPath $status -Value (Get-Content -LiteralPath $status -Tail 200)
+    }
+}
+
+function Lock-LocalScreen {
+    try {
+        [DisplayTopology]::LockScreen()
+        Write-Status 'Workstation locked.'
+    } catch {
+        Write-Status ('Workstation lock failed: ' + $_.Exception.Message)
     }
 }
 
@@ -195,8 +205,10 @@ try {
                     if ($eventAt -lt $lastEventAt) { continue }
                     $lastEventAt = $eventAt
                     if ($restarted) {
+                        $hadClients = $clients.Count -gt 0
                         $clients.Clear()
                         if (Test-Path -LiteralPath $snapshot) { Restore-LocalLayout }
+                        if ($hadClients -and $LockOnDisconnect) { Lock-LocalScreen }
                         $previousCount = 0
                     } elseif ($Matches.event -eq 'connected') {
                         [void]$clients.Add($Matches.id)
@@ -207,9 +219,10 @@ try {
             }
         }
 
-        if ($clients.Count -eq 0 -and (Test-Path -LiteralPath $snapshot)) {
+        if ($clients.Count -eq 0 -and ((Test-Path -LiteralPath $snapshot) -or $previousCount -gt 0)) {
             Write-Status 'No Parsec clients remain.'
-            Restore-LocalLayout
+            if (Test-Path -LiteralPath $snapshot) { Restore-LocalLayout }
+            if ($LockOnDisconnect) { Lock-LocalScreen }
         } elseif ($previousCount -eq 0 -and $clients.Count -gt 0) {
             try {
                 Write-Status 'First Parsec client connected.'

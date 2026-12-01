@@ -29,8 +29,11 @@ By default, the watcher picks the most recently modified host log between `%APPD
 
 ```powershell
 .\Manage-ParsecDisplay.ps1 -LogPath 'C:\Path\To\Parsec\log.txt'
+.\Manage-ParsecDisplay.ps1 -LockOnDisconnect
 .\Manage-ParsecDisplay.ps1 -Action Status
 ```
+
+Pass `-LockOnDisconnect` during installation if you want Windows to automatically lock the workstation after the last Parsec client disconnects (right after restoring your local monitors). To change installation options later, uninstall first and reinstall.
 
 After installation, connect and disconnect once from another device to verify that the remote client gets video while your physical monitors turn off and restore afterward. The watcher only processes new log entries written after startup. Switching occurs right after Parsec completes the connection, so physical screens may briefly show the desktop before turning off; standby timing depends on the monitor itself.
 
