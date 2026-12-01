@@ -2,9 +2,15 @@
 
 [English](README.md) | **简体中文**
 
-Windows background task that switches a Parsec host to a temporary software display and restores its previous monitor layout on disconnect.
+**Windows 下免费的 Parsec 隐私模式（Privacy Mode）替代方案**——远程连接 Parsec 时自动将系统切换到临时软件虚拟屏，使被控电脑的实体显示器无信号黑屏/熄屏；断开连接后自动恢复原有显示器布局（可选自动锁屏）。
 
-手机或电脑连接 Parsec 时，脚本创建一块软件虚拟屏，让 Windows 只启用这个输出。最后一个客户端断开后，恢复连接前的显示布局并移除虚拟屏。单屏、双屏和其他可识别的多屏布局共用同一套流程，无需填写实体显示器的型号或编号。
+使用 Parsec 远程控制电脑时，被控端实体屏幕默认会实时同步显示你的操作。Parsec 官方将防偷窥的 **Privacy Mode（隐私模式）** 放在了付费订阅中。本项目提供了一个原生、轻量的免费替代方案：当首个客户端连入时，自动创建 Parsec 虚拟屏并将 Windows 设为“仅在虚拟屏输出”，让所有实体显示器立即失去信号黑屏；最后一个客户端断开后，自动恢复连接前的单屏或多屏布局并销毁虚拟屏，无需填写任何显示器型号或编号。
+
+## 工作流程
+
+1. **连入时**：自动保存当前 Windows 显示拓扑，创建临时 Parsec 虚拟屏（`PSCCDD0`），并将输出切换为“仅虚拟屏”，使实体屏幕熄屏防窥。
+2. **远程中**：后台自动保活虚拟屏，手机、平板或笔记本远程端正常操作，被控端实体屏保持黑屏。
+3. **断开后**：自动恢复连接前的单屏/多屏布局，移除虚拟屏，并支持通过 `-LockOnDisconnect` 自动锁屏。
 
 ## 环境
 

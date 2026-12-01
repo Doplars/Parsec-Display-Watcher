@@ -2,9 +2,15 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-Windows background task that switches a Parsec host to a temporary software virtual display and restores its previous monitor layout on disconnect.
+**Free, lightweight Privacy Mode for Parsec on Windows** — automatically blacks out your physical monitors during remote Parsec sessions by switching Windows to a temporary software virtual display, and restores your monitor layout on disconnect.
 
-When a phone or computer connects via Parsec, the watcher creates a software virtual display and switches Windows to use only that output. After the last client disconnects, it restores the previous monitor layout and removes the virtual display. Single-monitor, dual-monitor, and other multi-monitor setups all use the same workflow with no manual monitor model or ID configuration.
+When you connect to your Windows PC via Parsec, the host screen stays visible to anyone nearby unless you pay for Parsec's **Privacy Mode** (Parsec Warp/Teams) or use hardware workarounds. This background watcher provides a native, zero-cost alternative: as soon as a Parsec client connects, it creates a Parsec virtual display and disables all physical monitor outputs so your physical screens lose signal and go dark. Once the last client disconnects, it restores your exact single- or multi-monitor layout (and can optionally lock Windows) and removes the virtual display—with no manual monitor IDs or configuration required.
+
+## How It Works
+
+1. **On connect**: Saves your active Windows display topology, creates a temporary Parsec Virtual Display (`PSCCDD0`), and switches Windows to **Virtual Display Only**—turning off physical monitors.
+2. **During session**: Keeps the virtual display alive cleanly in the background while you stream normally from your phone, tablet, or laptop.
+3. **On disconnect**: Restores your saved single-monitor or multi-monitor layout, removes the virtual display, and optionally locks the workstation (`-LockOnDisconnect`).
 
 ## Requirements
 
