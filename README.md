@@ -30,6 +30,8 @@ This project uses the existing Parsec driver and native Windows DisplayConfig AP
 
 Clone the repository into a local folder you plan to keep (if you downloaded it via GitHub's **Download ZIP**, run `Unblock-File *.ps1` inside the folder after extracting). Start the Parsec host, open **PowerShell** (built-in Windows PowerShell 5.1 or PowerShell 7) in the same Windows user desktop session, and run:
 
+> **Note for Windows PowerShell 5.1:** Fresh Windows installations default to the `Restricted` execution policy. If running `.ps1` scripts is blocked, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once first.
+
 ```powershell
 .\Watch-ParsecDisplay.ps1 -Check
 .\Manage-ParsecDisplay.ps1

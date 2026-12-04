@@ -111,7 +111,10 @@ public sealed class ParsecVirtualDisplay : IDisposable
             uint bytes;
             if (!DeviceIoControl(device, KeepAlive, keepAliveBuffer, (uint)keepAliveBuffer.Length,
                 out output, 4, out bytes, IntPtr.Zero))
-                keepAliveError = Marshal.GetLastWin32Error();
+            {
+                int error = Marshal.GetLastWin32Error();
+                keepAliveError = error != 0 ? error : 1;
+            }
         }
     }
 

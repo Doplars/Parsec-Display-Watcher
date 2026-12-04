@@ -25,9 +25,11 @@ $script:reapplyLockedLogged = $false
 $script:deferredRestorePending = $false
 $script:deferredRestoreLogged = $false
 $script:restoreFailed = $false
+$script:hostOfflineTicks = 0
 
 $script:SwitchRetryDelaysSeconds = @(2, 4, 8, 15)
 $script:ReapplyRetryDelaysSeconds = @(2, 4, 8, 15)
+$script:HostOfflineThreshold = 5
 
 if (-not ('DisplayTopology' -as [type]) -or -not ('ParsecVirtualDisplay' -as [type])) {
     Add-Type -Path (Join-Path $PSScriptRoot 'DisplayTopology.cs'), (Join-Path $PSScriptRoot 'ParsecVirtualDisplay.cs')
@@ -277,11 +279,10 @@ function Sync-OnlineVirtualDisplay {
         $script:virtualDisplay.CheckHealth()
     } catch {
         Write-Status ('Virtual display became unavailable: ' + $_.Exception.Message)
-        try { [void](Restore-LocalLayout) }
-        catch {
-            Write-Status ('Restore failed after virtual display loss: ' + $_.Exception.Message)
-            $script:restoreFailed = $true
-        }
+        Close-VirtualDisplay
+        Reset-ReapplyState
+        Reset-SwitchRetryState
+        Schedule-SwitchRetry
         return
     }
 
@@ -415,11 +416,17 @@ function Read-HostLogState([string]$LogFile) {
         $created = $item.CreationTimeUtc
         do {
             $before = $offset
-            try {
-                $chunk = Read-LogLinesFromOffset -Path $LogFile -Offset $offset -Pending $pending
-            } catch [IO.IOException] {
-                break
+            $chunk = $null
+            for ($ioTry = 0; $ioTry -lt 5; $ioTry++) {
+                try {
+                    $chunk = Read-LogLinesFromOffset -Path $LogFile -Offset $offset -Pending $pending
+                    break
+                } catch [IO.IOException] {
+                    if ($ioTry -eq 4) { break }
+                    Wait-Milliseconds 50
+                }
             }
+            if (-not $chunk) { break }
             $offset = $chunk.Offset
             $pending = $chunk.Pending
             foreach ($line in $chunk.Lines) {
@@ -559,6 +566,22 @@ function Step-WatcherCycle([hashtable]$StateObj) {
         }
     }
 
+    if ($StateObj.Clients.Count -gt 0) {
+        if (Test-ParsecHostRunning) {
+            $script:hostOfflineTicks = 0
+        } else {
+            $script:hostOfflineTicks++
+            if ($script:hostOfflineTicks -ge $script:HostOfflineThreshold) {
+                $script:hostOfflineTicks = 0
+                Write-Status 'Parsec host process is no longer running; treating active session as ended.'
+                $StateObj.Clients.Clear()
+                if ($previousCount -eq 0) { $previousCount = 1 }
+            }
+        }
+    } else {
+        $script:hostOfflineTicks = 0
+    }
+
     if ($StateObj.Clients.Count -eq 0) {
         if ($script:switchRetryPending) {
             Reset-SwitchRetryState
@@ -642,9 +665,23 @@ if ($MyInvocation.InvocationName -ne '.') {
             return
         }
 
-        $parentId = (Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = $PID").ParentProcessId
-        $launcher = Get-Process -Id $parentId -ErrorAction SilentlyContinue
-        if ($launcher.ProcessName -ne 'wscript') { $launcher = $null }
+        $launcher = $null
+        for ($cimTry = 0; $cimTry -lt 3; $cimTry++) {
+            try {
+                $parentId = (Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = $PID").ParentProcessId
+                if ($parentId) {
+                    $candidate = Get-Process -Id $parentId -ErrorAction SilentlyContinue
+                    if ($candidate -and $candidate.ProcessName -eq 'wscript') { $launcher = $candidate }
+                }
+                break
+            } catch {
+                if ($cimTry -eq 2) {
+                    Write-Status ('Parent launcher check unavailable: ' + $_.Exception.Message)
+                } else {
+                    Wait-Milliseconds 500
+                }
+            }
+        }
 
         $watcherState = Initialize-WatcherSession -InitialLogPath (Find-HostLog)
         while (-not $launcher -or -not $launcher.HasExited) {

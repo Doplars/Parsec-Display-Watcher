@@ -30,6 +30,8 @@
 
 通过 Git 获取项目，把它放在准备长期保留的本地目录（如果通过 GitHub 的 **Download ZIP** 下载，解压后请先在项目目录执行 `Unblock-File *.ps1`）。启动 Parsec 主机，在同一 Windows 用户的桌面会话中打开 **PowerShell**（系统自带的 Windows PowerShell 5.1 或 PowerShell 7 均可），进入项目目录。
 
+> **Windows PowerShell 5.1 提示**：全新 Windows 系统中内置的 PowerShell 5.1 默认执行策略为 `Restricted`；若运行脚本提示被禁止，先执行一次 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` 即可。
+
 ```powershell
 .\Watch-ParsecDisplay.ps1 -Check
 .\Manage-ParsecDisplay.ps1

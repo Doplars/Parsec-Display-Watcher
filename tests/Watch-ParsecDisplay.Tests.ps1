@@ -56,6 +56,7 @@ function Invoke-TestCase([string]$Name, [scriptblock]$Body) {
         $script:deferredRestorePending = $false
         $script:deferredRestoreLogged = $false
         $script:restoreFailed = $false
+        $script:hostOfflineTicks = 0
         $script:mock = @{}
 
         & $Body $tempDir
@@ -789,6 +790,168 @@ Invoke-TestCase 'P2: Post-unlock non-lock restore failure clears deferredRestore
     Step-WatcherCycle -StateObj $ws
     Step-WatcherCycle -StateObj $ws
     Assert-Equal $script:mock.RestoreCalls 5 'No repeated restore loops on subsequent ticks'
+}
+
+# 15. Audit fix 1: parsecd crash mid-session ends session after offline threshold, locks, and restores
+Invoke-TestCase 'Audit: Parsec host crash mid-session triggers lock and layout restore after offline threshold' {
+    param($dir)
+    $logFile = Join-Path $dir 'parsec.log'
+    $script:mock = @{
+        Now             = [datetime]::new(2026, 12, 4, 11, 0, 0)
+        HostRunning     = $true
+        Locked          = $false
+        LockCalls       = 0
+        PhysicalActive  = $true
+        VirtualAttached = $false
+        RestoreCalls    = 0
+    }
+
+    function script:Get-CurrentTime { $script:mock.Now }
+    function script:Wait-Milliseconds([int]$Milliseconds) { }
+    function script:Test-ParsecHostRunning { $script:mock.HostRunning }
+    function script:Get-SystemBootTime { $script:mock.Now.AddHours(-2) }
+    function script:Test-SessionLocked { $script:mock.Locked }
+    function script:Invoke-LockWorkStation { $script:mock.LockCalls++; $script:mock.Locked = $true }
+    function script:Get-AvailableMonitors { if ($script:mock.VirtualAttached) { @('DELA001', 'PSCCDD0') } else { @('DELA001') } }
+    function script:Get-ActiveMonitors { if (-not $script:mock.PhysicalActive) { @('\\?\DISPLAY#PSCCDD0#mock') } else { @('\\?\DISPLAY#DELA001#mock') } }
+    function script:Save-DisplayTopology([string]$Path) { [IO.File]::WriteAllText($Path, 'ORIG') }
+    function script:New-VirtualDisplay { $script:mock.VirtualAttached = $true; New-FakeVirtualDisplay -OnDispose { $script:mock.VirtualAttached = $false } }
+    function script:Set-OnlyDisplay([string]$MonitorId) { $script:mock.PhysicalActive = $false; '\\?\DISPLAY#PSCCDD0#mock' }
+    function script:Restore-DisplayTopology([string]$Path, [bool]$AllowChanges, [bool]$UseDatabase) {
+        $script:mock.RestoreCalls++
+        if ($script:mock.Locked) { throw [System.ComponentModel.Win32Exception]::new(5, 'Access is denied') }
+        $script:mock.PhysicalActive = $true
+        @('\\?\DISPLAY#DELA001#mock')
+    }
+
+    Set-Content -LiteralPath $logFile -Value "[D 2026-12-04 10:00:00] log: Parsec release16`n"
+    $ws = Initialize-WatcherSession -InitialLogPath $logFile
+    Add-Content -LiteralPath $logFile -Value "[I 2026-12-04 11:00:01] User#1001 connected.`n"
+    Step-WatcherCycle -StateObj $ws
+    Assert-Equal $ws.Clients.Count 1 'Client connected'
+
+    # Host crashes abruptly without writing a disconnect log line
+    $script:mock.HostRunning = $false
+    for ($tick = 1; $tick -lt $script:HostOfflineThreshold; $tick++) {
+        Step-WatcherCycle -StateObj $ws
+        Assert-Equal $ws.Clients.Count 1 "Still waiting before offline threshold (tick $tick)"
+        Assert-Equal $script:mock.LockCalls 0 "Not locked yet on tick $tick"
+    }
+
+    # Threshold tick triggers lock-before-restore and removes VDD while locked
+    Step-WatcherCycle -StateObj $ws
+    Assert-Equal $ws.Clients.Count 0 'Clients cleared after host crash threshold'
+    Assert-Equal $script:mock.LockCalls 1 'Workstation locked on host crash'
+    Assert-True (-not $script:mock.VirtualAttached) 'VDD closed while locked'
+    Assert-True ($script:deferredRestorePending) 'Exact restore deferred until unlock'
+
+    # Unlock finishes exact restore
+    $script:mock.Locked = $false
+    Step-WatcherCycle -StateObj $ws
+    Assert-True (-not (Test-Path -LiteralPath $script:snapshot)) 'Snapshot removed after unlock restore'
+    Assert-True ($script:mock.PhysicalActive) 'Physical display restored'
+}
+
+# 16. Audit fix 2: Online CheckHealth failure recreates VDD via retry while preserving original snapshot
+Invoke-TestCase 'Audit: Online virtual display handle loss retries switch and preserves original snapshot' {
+    param($dir)
+    $logFile = Join-Path $dir 'parsec.log'
+    $script:mock = @{
+        Now             = [datetime]::new(2026, 12, 4, 11, 10, 0)
+        PhysicalActive  = $true
+        VirtualAttached = $false
+        SaveCount       = 0
+        CreateCount     = 0
+        RestoreCount    = 0
+    }
+
+    function script:Get-CurrentTime { $script:mock.Now }
+    function script:Wait-Milliseconds([int]$Milliseconds) { }
+    function script:Test-ParsecHostRunning { $true }
+    function script:Get-SystemBootTime { $script:mock.Now.AddHours(-2) }
+    function script:Test-SessionLocked { $false }
+    function script:Get-AvailableMonitors { if ($script:mock.VirtualAttached) { @('DELA001', 'PSCCDD0') } else { @('DELA001') } }
+    function script:Get-ActiveMonitors { if (-not $script:mock.PhysicalActive) { @('\\?\DISPLAY#PSCCDD0#mock') } else { @('\\?\DISPLAY#DELA001#mock') } }
+    function script:Save-DisplayTopology([string]$Path) { $script:mock.SaveCount++; [IO.File]::WriteAllText($Path, 'ORIGINAL-SNAP') }
+    function script:New-VirtualDisplay {
+        $script:mock.CreateCount++
+        $script:mock.VirtualAttached = $true
+        New-FakeVirtualDisplay -OnDispose { $script:mock.VirtualAttached = $false }
+    }
+    function script:Set-OnlyDisplay([string]$MonitorId) { $script:mock.PhysicalActive = $false; '\\?\DISPLAY#PSCCDD0#mock' }
+    function script:Restore-DisplayTopology([string]$Path, [bool]$AllowChanges, [bool]$UseDatabase) {
+        $script:mock.RestoreCount++
+        $script:mock.PhysicalActive = $true
+        @('\\?\DISPLAY#DELA001#mock')
+    }
+
+    Set-Content -LiteralPath $logFile -Value "[D 2026-12-04 10:00:00] log: Parsec release16`n"
+    $ws = Initialize-WatcherSession -InitialLogPath $logFile
+    Add-Content -LiteralPath $logFile -Value "[I 2026-12-04 11:10:01] User#1001 connected.`n"
+    Step-WatcherCycle -StateObj $ws
+    Assert-Equal $script:mock.CreateCount 1 'Initial VDD created'
+    Assert-Equal $script:mock.SaveCount 1 'Initial snapshot saved'
+
+    # Simulate GPU TDR / invalid driver handle mid-session
+    $script:virtualDisplay.Healthy = $false
+    $script:mock.PhysicalActive = $true
+    Step-WatcherCycle -StateObj $ws
+
+    Assert-Equal $script:mock.RestoreCount 0 'Must NOT prematurely restore & discard snapshot while client is online'
+    Assert-True (Test-Path -LiteralPath $script:snapshot) 'Original snapshot preserved'
+    Assert-Equal ([IO.File]::ReadAllText($script:snapshot)) 'ORIGINAL-SNAP' 'Snapshot content untouched'
+    Assert-True ($script:switchRetryPending) 'Scheduled retry to recreate virtual display'
+
+    # Advance past 2s backoff -> recreates fresh VDD and re-blacks physical screen
+    $script:mock.Now = $script:mock.Now.AddSeconds(3)
+    Step-WatcherCycle -StateObj $ws
+    Assert-Equal $script:mock.CreateCount 2 'Fresh VDD created on retry'
+    Assert-Equal $script:mock.SaveCount 1 'Original snapshot was NOT overwritten'
+    Assert-True (-not $script:mock.PhysicalActive) 'Physical screen blanked again'
+    Assert-True (-not $script:switchRetryPending) 'Retry cleared after recovery'
+}
+
+# 17. Audit fix 3: Startup log replay retries transient IOException and still recovers online client
+Invoke-TestCase 'Audit: Startup log replay retries transient IOException and preserves active online session' {
+    param($dir)
+    $logFile = Join-Path $dir 'parsec.log'
+    $script:mock = @{
+        Now             = [datetime]::new(2026, 12, 4, 11, 20, 0)
+        IoFailuresLeft  = 2
+        VirtualAttached = $false
+        PhysicalActive  = $true
+        RestoreCount    = 0
+    }
+
+    $realReadLog = (Get-Command Read-LogLinesFromOffset).ScriptBlock
+    function script:Read-LogLinesFromOffset([string]$Path, [long]$Offset, [string]$Pending) {
+        if ($script:mock.IoFailuresLeft -gt 0) {
+            $script:mock.IoFailuresLeft--
+            throw [IO.IOException]::new('Sharing violation')
+        }
+        & $realReadLog $Path $Offset $Pending
+    }
+    function script:Get-CurrentTime { $script:mock.Now }
+    function script:Wait-Milliseconds([int]$Milliseconds) { }
+    function script:Test-ParsecHostRunning { $true }
+    function script:Get-SystemBootTime { $script:mock.Now.AddHours(-2) }
+    function script:Test-SessionLocked { $false }
+    function script:Get-AvailableMonitors { if ($script:mock.VirtualAttached) { @('DELA001', 'PSCCDD0') } else { @('DELA001') } }
+    function script:Get-ActiveMonitors { if (-not $script:mock.PhysicalActive) { @('\\?\DISPLAY#PSCCDD0#mock') } else { @('\\?\DISPLAY#DELA001#mock') } }
+    function script:Save-DisplayTopology([string]$Path) { [IO.File]::WriteAllText($Path, 'NEW-SNAP') }
+    function script:New-VirtualDisplay { $script:mock.VirtualAttached = $true; New-FakeVirtualDisplay -OnDispose { $script:mock.VirtualAttached = $false } }
+    function script:Set-OnlyDisplay([string]$MonitorId) { $script:mock.PhysicalActive = $false; '\\?\DISPLAY#PSCCDD0#mock' }
+    function script:Restore-DisplayTopology([string]$Path, [bool]$AllowChanges, [bool]$UseDatabase) { $script:mock.RestoreCount++; @('\\?\DISPLAY#DELA001#mock') }
+
+    [IO.File]::WriteAllText($script:snapshot, 'ORIGINAL-SNAP')
+    Set-Content -LiteralPath $logFile -Value "[D 2026-12-04 10:00:00] log: Parsec release16`n[I 2026-12-04 11:19:50] User#1001 connected.`n"
+
+    $ws = Initialize-WatcherSession -InitialLogPath $logFile
+    Assert-Equal $script:mock.IoFailuresLeft 0 'Consumed transient IOExceptions via retry'
+    Assert-Equal $ws.Clients.Count 1 'Recovered online client despite initial sharing violations'
+    Assert-Equal $script:mock.RestoreCount 0 'Did NOT falsely restore physical display while client is online'
+    Assert-Equal ([IO.File]::ReadAllText($script:snapshot)) 'ORIGINAL-SNAP' 'Original snapshot preserved'
+    Assert-True (-not $script:mock.PhysicalActive) 'Re-established virtual display only'
 }
 
 Write-Host ''
