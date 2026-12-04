@@ -1,4 +1,4 @@
-#Requires -Version 7.2
+#Requires -Version 5.1
 [CmdletBinding(DefaultParameterSetName = 'Watch')]
 param(
     [string]$LogPath,
@@ -9,7 +9,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if (-not $IsWindows) { throw 'Parsec Display Watcher requires Windows.' }
+if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { throw 'Parsec Display Watcher requires Windows.' }
 
 $script:state = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'ParsecDisplayWatcher'
 $script:snapshot = Join-Path $script:state 'restore-topology.bin'

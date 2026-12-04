@@ -22,13 +22,13 @@ When you connect to your Windows PC via Parsec, the host screen stays visible to
 
 - Windows 10 21H2 or later with a working Windows Parsec host.
 - **Parsec Virtual Display Driver** installed (available under **Settings → Host** in Parsec). [VDD installation guide](https://support.parsec.app/hc/en-us/articles/32381178803604-VDD-Overview-Prerequisites-and-Installation)
-- PowerShell 7.2 or later, along with Windows Task Scheduler and Windows Script Host (built into Windows).
+- Windows PowerShell 5.1 (built into Windows) or PowerShell 7.2+, along with Windows Task Scheduler and Windows Script Host (built into Windows).
 
 This project uses the existing Parsec driver and native Windows DisplayConfig APIs—no HDMI dummy plug, MultiMonitorTool, extra Windows service, or paid Parsec subscription required. Let this tool manage the Parsec virtual display exclusively; if another tool already has a Parsec virtual display active, the watcher preserves the current layout and logs the conflict.
 
 ## Installation & Usage
 
-Clone the repository into a local folder you plan to keep (if you downloaded it via GitHub's **Download ZIP**, run `Unblock-File *.ps1` inside the folder after extracting). Start the Parsec host, open **PowerShell 7** in the same Windows user desktop session, and run:
+Clone the repository into a local folder you plan to keep (if you downloaded it via GitHub's **Download ZIP**, run `Unblock-File *.ps1` inside the folder after extracting). Start the Parsec host, open **PowerShell** (built-in Windows PowerShell 5.1 or PowerShell 7) in the same Windows user desktop session, and run:
 
 ```powershell
 .\Watch-ParsecDisplay.ps1 -Check

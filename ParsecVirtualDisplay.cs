@@ -73,7 +73,8 @@ public sealed class ParsecVirtualDisplay : IDisposable
         var interfaceId = InterfaceId;
         for (int attempt = 0; attempt < 3; attempt++)
         {
-            uint result = CM_Get_Device_Interface_List_SizeW(out uint length, ref interfaceId, IntPtr.Zero, 0);
+            uint length;
+            uint result = CM_Get_Device_Interface_List_SizeW(out length, ref interfaceId, IntPtr.Zero, 0);
             if (result != 0) throw new InvalidOperationException("Could not enumerate Parsec VDD: " + result);
             var locations = new char[length];
             result = CM_Get_Device_Interface_ListW(ref interfaceId, IntPtr.Zero, locations, length, 0);
@@ -92,7 +93,9 @@ public sealed class ParsecVirtualDisplay : IDisposable
 
     private uint Send(uint command, byte[] buffer)
     {
-        if (!DeviceIoControl(device, command, buffer, (uint)buffer.Length, out uint result, 4, out uint bytes, IntPtr.Zero))
+        uint result;
+        uint bytes;
+        if (!DeviceIoControl(device, command, buffer, (uint)buffer.Length, out result, 4, out bytes, IntPtr.Zero))
             throw new Win32Exception(Marshal.GetLastWin32Error());
         if (command == AddDisplay && bytes < 4)
             throw new InvalidOperationException("The virtual display index was missing.");
@@ -104,8 +107,10 @@ public sealed class ParsecVirtualDisplay : IDisposable
         lock (gate)
         {
             if (closed) return;
+            uint output;
+            uint bytes;
             if (!DeviceIoControl(device, KeepAlive, keepAliveBuffer, (uint)keepAliveBuffer.Length,
-                out _, 4, out _, IntPtr.Zero))
+                out output, 4, out bytes, IntPtr.Zero))
                 keepAliveError = Marshal.GetLastWin32Error();
         }
     }
@@ -124,7 +129,7 @@ public sealed class ParsecVirtualDisplay : IDisposable
         {
             if (closed) return;
             closed = true;
-            timer?.Dispose();
+            if (timer != null) timer.Dispose();
             try
             {
                 if (index >= 0)
@@ -133,9 +138,10 @@ public sealed class ParsecVirtualDisplay : IDisposable
                     buffer[0] = (byte)(index >> 8);
                     buffer[1] = (byte)index;
                     try { Send(RemoveDisplay, buffer); }
-                    catch (Win32Exception error) when (error.NativeErrorCode == InvalidHandle ||
-                        error.NativeErrorCode == DeviceNotConnected)
+                    catch (Win32Exception error)
                     {
+                        if (error.NativeErrorCode != InvalidHandle && error.NativeErrorCode != DeviceNotConnected)
+                            throw;
                         // Windows can retire the driver handle as the physical topology returns.
                     }
                 }

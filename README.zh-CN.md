@@ -22,13 +22,13 @@
 
 - Windows 10 21H2 或更新版本，以及可正常接受远程连接的 Windows 版 Parsec 主机。
 - 已安装由 Parsec 提供的 **Parsec Virtual Display Driver**。可从 Parsec 的 **Settings → Host** 获取。[驱动安装说明](https://support.parsec.app/hc/en-us/articles/32381178803604-VDD-Overview-Prerequisites-and-Installation)
-- PowerShell 7.2 或以上版本，以及 Windows 自带的任务计划程序和 Windows Script Host。
+- Windows 自带的 PowerShell 5.1 或 PowerShell 7.2+，以及 Windows 自带的任务计划程序和 Windows Script Host。
 
 项目使用现有驱动和 Windows 显示接口，无需 HDMI 诱骗器、MultiMonitorTool、额外的 Windows 服务或 Parsec 付费订阅。请让本项目单独管理 Parsec 虚拟屏。如果另一个工具已经创建了 Parsec 虚拟屏，本项目会保留当前布局并记录冲突。
 
 ## 安装和使用
 
-通过 Git 获取项目，把它放在准备长期保留的本地目录（如果通过 GitHub 的 **Download ZIP** 下载，解压后请先在项目目录执行 `Unblock-File *.ps1`）。启动 Parsec 主机，在同一 Windows 用户的桌面会话中打开 **PowerShell 7**，进入项目目录。
+通过 Git 获取项目，把它放在准备长期保留的本地目录（如果通过 GitHub 的 **Download ZIP** 下载，解压后请先在项目目录执行 `Unblock-File *.ps1`）。启动 Parsec 主机，在同一 Windows 用户的桌面会话中打开 **PowerShell**（系统自带的 Windows PowerShell 5.1 或 PowerShell 7 均可），进入项目目录。
 
 ```powershell
 .\Watch-ParsecDisplay.ps1 -Check

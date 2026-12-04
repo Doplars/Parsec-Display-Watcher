@@ -1,4 +1,4 @@
-#Requires -Version 7.2
+#Requires -Version 5.1
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [ValidateSet('Install', 'Status', 'Uninstall')][string]$Action = 'Install',
@@ -7,7 +7,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if (-not $IsWindows) { throw 'Parsec Display Watcher requires Windows.' }
+if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { throw 'Parsec Display Watcher requires Windows.' }
 if (($LogPath -or $LockOnDisconnect) -and $Action -ne 'Install') {
     throw '-LogPath and -LockOnDisconnect apply to installation only.'
 }
@@ -19,7 +19,7 @@ $task = Get-ScheduledTask -TaskName $name -TaskPath '\' -ErrorAction SilentlyCon
 $quotedWatcher = '"' + $watcher + '"'
 if ($task -and -not ($task.Actions | Where-Object {
             $_.Execute -like '*\wscript.exe' -and $_.Arguments -and
-                $_.Arguments.Contains($quotedWatcher, [StringComparison]::OrdinalIgnoreCase)
+                $_.Arguments.IndexOf($quotedWatcher, [StringComparison]::OrdinalIgnoreCase) -ge 0
         })) {
     throw "A task named '$name' already belongs to a different installation. This copy will not replace it."
 }
@@ -27,7 +27,7 @@ if ($task -and -not ($task.Actions | Where-Object {
 if ($Action -eq 'Status') {
     if ($task) {
         $lockEnabled = [bool]($task.Actions | Where-Object {
-                $_.Arguments -and $_.Arguments.Contains('-LockOnDisconnect', [StringComparison]::OrdinalIgnoreCase)
+                $_.Arguments -and $_.Arguments.IndexOf('-LockOnDisconnect', [StringComparison]::OrdinalIgnoreCase) -ge 0
             })
         $task | Select-Object TaskName, State, @{ Name = 'LockOnDisconnect'; Expression = { $lockEnabled } }
         Get-ScheduledTaskInfo -TaskName $name -TaskPath '\' | Select-Object LastRunTime, LastTaskResult
@@ -68,10 +68,13 @@ if ($LogPath) {
 }
 & $watcher -Check @checkArguments
 
-$engine = Join-Path $PSHOME 'pwsh.exe'
-$storeAlias = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Microsoft\WindowsApps\pwsh.exe'
-if ($engine -like '*\WindowsApps\*' -and (Test-Path -LiteralPath $storeAlias -PathType Leaf)) {
-    $engine = $storeAlias
+$engineName = if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh.exe' } else { 'powershell.exe' }
+$engine = Join-Path $PSHOME $engineName
+if ($engineName -eq 'pwsh.exe') {
+    $storeAlias = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Microsoft\WindowsApps\pwsh.exe'
+    if ($engine -like '*\WindowsApps\*' -and (Test-Path -LiteralPath $storeAlias -PathType Leaf)) {
+        $engine = $storeAlias
+    }
 }
 $wscript = Join-Path $env:SystemRoot 'System32\wscript.exe'
 $arguments = '//B //Nologo //E:JScript "{0}" "{1}" {2}' -f $launcher, $engine, $quotedWatcher

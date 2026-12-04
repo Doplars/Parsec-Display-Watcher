@@ -101,6 +101,12 @@ public static class DisplayTopology
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetUserObjectInformationW(IntPtr obj, int index, StringBuilder info, int length, out int needed);
 
+    private sealed class QueryResult
+    {
+        public Path[] Paths;
+        public Mode[] Modes;
+    }
+
     public static void LockScreen()
     {
         if (!LockWorkStation())
@@ -115,7 +121,8 @@ public static class DisplayTopology
         try
         {
             var name = new StringBuilder(64);
-            if (!GetUserObjectInformationW(desktop, UserObjectName, name, name.Capacity * sizeof(char), out _))
+            int needed;
+            if (!GetUserObjectInformationW(desktop, UserObjectName, name, name.Capacity * sizeof(char), out needed))
                 return false;
             return !string.Equals(name.ToString(), "Default", StringComparison.OrdinalIgnoreCase);
         }
@@ -131,11 +138,13 @@ public static class DisplayTopology
             throw new Win32Exception(status, operation + ": " + new Win32Exception(status).Message);
     }
 
-    private static (Path[] Paths, Mode[] Modes) Query(uint flags)
+    private static QueryResult Query(uint flags)
     {
         for (int attempt = 0; attempt < 4; attempt++)
         {
-            Check(GetDisplayConfigBufferSizes(flags, out uint pathCount, out uint modeCount), "Size display topology");
+            uint pathCount;
+            uint modeCount;
+            Check(GetDisplayConfigBufferSizes(flags, out pathCount, out modeCount), "Size display topology");
             var paths = new Path[pathCount];
             var modes = new Mode[modeCount];
             int status = QueryDisplayConfig(flags, ref pathCount, paths, ref modeCount, modes, IntPtr.Zero);
@@ -143,7 +152,7 @@ public static class DisplayTopology
             Check(status, "Read display topology");
             Array.Resize(ref paths, (int)pathCount);
             Array.Resize(ref modes, (int)modeCount);
-            return (paths, modes);
+            return new QueryResult { Paths = paths, Modes = modes };
         }
         throw new InvalidOperationException("The Windows display topology is changing.");
     }
@@ -153,7 +162,7 @@ public static class DisplayTopology
         var name = new TargetName
         {
             Type = 2,
-            Size = (uint)Marshal.SizeOf<TargetName>(),
+            Size = (uint)Marshal.SizeOf(typeof(TargetName)),
             Adapter = path.Target.Adapter,
             Id = path.Target.Id
         };
@@ -166,15 +175,24 @@ public static class DisplayTopology
         return parts.Length > 1 ? parts[1] : "";
     }
 
-    private static string[] Ids(Path[] paths) => paths.Select(DevicePath)
-        .OrderBy(id => id, StringComparer.OrdinalIgnoreCase).ToArray();
+    private static string[] Ids(Path[] paths)
+    {
+        return paths.Select(DevicePath)
+            .OrderBy(id => id, StringComparer.OrdinalIgnoreCase).ToArray();
+    }
 
-    public static string[] ActiveMonitors() => Ids(Query(ActivePaths).Paths);
+    public static string[] ActiveMonitors()
+    {
+        return Ids(Query(ActivePaths).Paths);
+    }
 
-    public static string[] AvailableMonitors() => Query(AllPaths).Paths
-        .Where(path => path.Target.Available != 0)
-        .Select(path => MonitorId(DevicePath(path))).Where(id => id.Length != 0)
-        .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    public static string[] AvailableMonitors()
+    {
+        return Query(AllPaths).Paths
+            .Where(path => path.Target.Available != 0)
+            .Select(path => MonitorId(DevicePath(path))).Where(id => id.Length != 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    }
 
     public static void Save(string file)
     {
@@ -195,7 +213,7 @@ public static class DisplayTopology
     {
         var candidates = Query(AllPaths).Paths
             .Where(path => path.Target.Available != 0)
-            .Select(path => (Path: path, Device: DevicePath(path)))
+            .Select(path => new { Path = path, Device = DevicePath(path) })
             .Where(candidate => string.Equals(MonitorId(candidate.Device), monitorId, StringComparison.OrdinalIgnoreCase))
             .ToArray();
         if (candidates.Select(candidate => candidate.Device).Distinct(StringComparer.OrdinalIgnoreCase).Count() != 1)
@@ -242,19 +260,42 @@ public static class DisplayTopology
         }
     }
 
-    private static void WriteArray<T>(BinaryWriter writer, T[] array) where T : unmanaged
+    private static void WriteArray<T>(BinaryWriter writer, T[] array) where T : struct
     {
         writer.Write(array.Length);
-        writer.Write(MemoryMarshal.AsBytes(array.AsSpan()));
+        if (array.Length == 0) return;
+        int length = array.Length * Marshal.SizeOf(typeof(T));
+        byte[] bytes = new byte[length];
+        GCHandle handle = GCHandle.Alloc(array, GCHandleType.Pinned);
+        try
+        {
+            Marshal.Copy(handle.AddrOfPinnedObject(), bytes, 0, length);
+        }
+        finally
+        {
+            handle.Free();
+        }
+        writer.Write(bytes);
     }
 
-    private static T[] ReadArray<T>(BinaryReader reader) where T : unmanaged
+    private static T[] ReadArray<T>(BinaryReader reader) where T : struct
     {
         int count = reader.ReadInt32();
         if (count < 0 || count > 1024) throw new InvalidDataException("Invalid display snapshot.");
-        int length = count * Marshal.SizeOf<T>();
+        T[] result = new T[count];
+        if (count == 0) return result;
+        int length = count * Marshal.SizeOf(typeof(T));
         byte[] bytes = reader.ReadBytes(length);
         if (bytes.Length != length) throw new EndOfStreamException();
-        return MemoryMarshal.Cast<byte, T>(bytes.AsSpan()).ToArray();
+        GCHandle handle = GCHandle.Alloc(result, GCHandleType.Pinned);
+        try
+        {
+            Marshal.Copy(bytes, 0, handle.AddrOfPinnedObject(), length);
+        }
+        finally
+        {
+            handle.Free();
+        }
+        return result;
     }
 }
